@@ -363,10 +363,7 @@ Final clean-target EMA & 32 & 64.3 & 1,189\\
 \label{fig:ema-development}
 \end{figure}
 
-\subsection{Without waypoints, valid diffusion samples use both routes}
-Among 300 unique zero-point noise draws, 64 used the upper route, 73 the lower route, and 163 were invalid. Among the 137 valid draws, the split was 46.7\% upper and 53.3\% lower. For every valid draw, the same generated clip is scored once against each route request because the inputs are identical; exactly one request can match. The 137/600 gate score is consequently 50\% conditional on validity and 22.8\% over all scored requests. Without waypoints, all regression routes were invalid under the gate criterion. In the selected scene in Figure~\ref{fig:paired-holdout}, a zero-point regression clip exhibits two disk responses, while two noise draws from diffusion produce opposite valid routes. Across the full holdout, the two stored draws produced opposite valid routes in 16 of 150 scenes, so the observed split across valid draws does not imply balanced sampling in every scene.
-
-\begin{figure*}[t]
+\begin{figure*}[!t]
 \centering
 \begingroup
 \setlength{\unitlength}{.85pt}
@@ -585,6 +582,11 @@ Diffusion, fork below & \thumb{%
 \label{fig:paired-holdout}
 \end{figure*}
 
+\subsection{Without waypoints, valid diffusion samples use both routes}
+Among 300 unique zero-point noise draws, 64 used the upper route, 73 the lower route, and 163 were invalid. Among the 137 valid draws, the split was 46.7\% upper and 53.3\% lower. For every valid draw, the same generated clip is scored once against each route request because the inputs are identical; exactly one request can match. The 137/600 gate score is consequently 50\% conditional on validity and 22.8\% over all scored requests. Without waypoints, all regression routes were invalid under the gate criterion. In the selected scene in Figure~\ref{fig:paired-holdout}, a zero-point regression clip exhibits two disk responses, while two noise draws from diffusion produce opposite valid routes. Across the full holdout, the two stored draws produced opposite valid routes in 16 of 150 scenes, so the observed split across valid draws does not imply balanced sampling in every scene.
+
+
+
 \subsection{Warm start trades fidelity for route hits}
 The frozen pilot regressor and its DDIM warm start gave 264/300 and 295/300 gate hits on the 150-scene holdout. The scene-paired gain was 10.3 percentage points (95\% interval 6.0--15.0); foreground MAE rose from 14.80 to 33.86 (paired increase 19.06, interval 18.69--19.42). The warm start improves route hits for this configuration while making the object footprint less accurate.
 
@@ -605,12 +607,14 @@ Occluded clips & 300/300 & 91/300\\
 \end{tabular}
 \end{table}
 
+\clearpage
 \section{Discussion}
 A timed point that separates the two routes provides information absent from the endpoint pair. On the shared portion, equally numerous points carry the same values for both requests. Fork points also reduce invalid outputs, especially for diffusion. Under zero conditioning, a valid diffusion sample commits to a route and can vary with the noise draw, while the deterministic predictor emits the same clip for both requests. Evaluating those properties separately prevents invalid generations from being mistaken for a preference for one side.
 
 \section{Limitations}
 The simulator uses one object type, a fixed camera, and a narrow geometry and appearance range. Fork markers are exact simulated coordinates and times. A gate hit does not guarantee collision-free motion throughout a clip, and thresholded components may miss distorted disks. The final diffusion model uses one training seed and two inference draws per scene. Its confidence intervals measure scene variation conditional on that one checkpoint; the regression comparison uses three training seeds. Zero-point sampling remains invalid in 54.3\% of unique draws. The occlusion test uses one static geometry, with saturated first-clear recovery. These results establish controlled synthetic behavior; generalization to natural videos would require independent tracking and appearance assessment.
 
+\newpage
 \paragraph{Future work.} Extending the benchmark to natural videos would require point-tracker scoring calibrated against manual annotations around occlusions. Additional diffusion training seeds would separate variation across runs from uncertainty over scenes. Perturbing waypoint positions and timestamps would test robustness to user input, and benchmarks with more than two routes would test whether the placement effect persists as ambiguity grows. Training with waypoint dropout would also enable a controlled comparison of classifier-free guidance across placement and noise levels.
 
 \section{Conclusion}
