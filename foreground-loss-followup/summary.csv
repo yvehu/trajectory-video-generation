@@ -1,0 +1,7 @@
+model,waypoints,placement,clips,route_success,both_routes_correct,invalid_route,upper,lower,mean_waypoint_error_px_when_detected,waypoint_detection_rate,missing_frame_fraction,duplicate_frame_fraction
+diffusion_balanced,0,fork,96,0.0,0.0,1.0,0,0,,,0.0469,0.569
+diffusion_balanced,3,fork,96,0.0,0.0,1.0,0,0,14.427,0.3056,0.0449,0.5664
+diffusion_balanced,3,shared,96,0.0,0.0,1.0,0,0,2.164,0.5625,0.0404,0.5651
+diffusion_guided,0,fork,96,0.0,0.0,1.0,0,0,,,0.0052,0.7826
+diffusion_guided,3,fork,96,0.0,0.0,1.0,0,0,14.694,0.2257,0.0052,0.793
+diffusion_guided,3,shared,96,0.0,0.0,1.0,0,0,1.637,0.1319,0.0,0.7904

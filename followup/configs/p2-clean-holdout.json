@@ -1,0 +1,9 @@
+{
+  "target": "clean",
+  "precision": "fp32",
+  "kind": "diffusion",
+  "eval_start": 17500,
+  "eval_scenes": 150,
+  "draws": 2,
+  "ddim_steps": 50
+}

@@ -1,0 +1,3 @@
+step,count,placement,draws,success,strict,upper,lower,invalid
+2500,3,fork,64,0.0,0.0,0,0,64
+5000,3,fork,64,0.0,0.0,0,0,64

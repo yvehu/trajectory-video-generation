@@ -1,0 +1,13 @@
+{
+  "target": "clean",
+  "precision": "fp32",
+  "scenes": 1,
+  "overfit": true,
+  "updates": 30000,
+  "batch": 32,
+  "eval_start": 0,
+  "eval_scenes": 1,
+  "draws": 32,
+  "ddim_steps": 50,
+  "eval_every": 5000
+}

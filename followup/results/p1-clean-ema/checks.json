@@ -1,0 +1,7 @@
+{
+  "alpha_first": 0.9998420476913452,
+  "alpha_last": 9.999999747378752e-05,
+  "exact_noise_x0_max_abs": 1.9490718841552734e-05,
+  "exact_noise_ddim_max_abs": 5.9604644775390625e-06,
+  "scorer_truth_clips": 36
+}

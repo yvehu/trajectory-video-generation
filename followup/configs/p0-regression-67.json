@@ -1,0 +1,11 @@
+{
+  "kind": "regression",
+  "scenes": 480,
+  "updates": 10000,
+  "eval_every": 2500,
+  "warmup": 500,
+  "legacy_loader": true,
+  "seed": 67,
+  "eval_start": 13400,
+  "eval_scenes": 24
+}

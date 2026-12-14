@@ -1,0 +1,10 @@
+run,gpu,batch,parameters,logged_updates,elapsed_at_final_logged_update,peak_allocated_mib
+diagnostic-film-1,NVIDIA GeForce RTX 4090,8,62141,5000,149.826,357.5
+p0-clean-30k,NVIDIA GeForce RTX 4090,32,77989,30000,3043.9,1188.9
+p0-clean-8,NVIDIA GeForce RTX 4090,32,77989,10000,1495.887,1188.9
+p0-diffusion-1,NVIDIA GeForce RTX 4090,8,77989,5000,177.837,369.6
+p0-diffusion-8,NVIDIA GeForce RTX 4090,8,77989,5000,144.827,369.6
+p0-regression-1071,NVIDIA GeForce RTX 4090,8,77989,10000,287.434,367.7
+p0-regression-17,NVIDIA GeForce RTX 4090,8,77989,10000,281.284,367.7
+p0-regression-67,NVIDIA GeForce RTX 4090,8,77989,10000,279.347,367.7
+p1-clean-ema,NVIDIA GeForce RTX 4090,32,77989,50000,3855.54,1189.2

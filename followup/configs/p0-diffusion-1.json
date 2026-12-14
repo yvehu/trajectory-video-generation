@@ -1,0 +1,9 @@
+{
+  "updates": 5000,
+  "eval_every": 2500,
+  "overfit": true,
+  "scenes": 1,
+  "eval_start": 0,
+  "eval_scenes": 1,
+  "draws": 32
+}

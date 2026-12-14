@@ -1,0 +1,36 @@
+{
+  "clean": {
+    "step": "30000",
+    "count": "3",
+    "placement": "fork",
+    "draws": "64",
+    "success": "1.0",
+    "strict": "1.0",
+    "upper": "32",
+    "lower": "32",
+    "invalid": "0"
+  },
+  "eight_scenes": {
+    "step": "10000",
+    "count": "3",
+    "placement": "fork",
+    "draws": "256",
+    "success": "1.0",
+    "strict": "1.0",
+    "upper": "128",
+    "lower": "128",
+    "invalid": "0"
+  },
+  "full_set": {
+    "step": "50000",
+    "count": "3",
+    "placement": "fork",
+    "draws": "96",
+    "success": "1.0",
+    "strict": "0.75",
+    "upper": "48",
+    "lower": "48",
+    "invalid": "0"
+  },
+  "holdout": "finished"
+}

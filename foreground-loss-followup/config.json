@@ -1,0 +1,21 @@
+{
+  "scenes": 480,
+  "test_scenes": 24,
+  "test_seeds": 2,
+  "test_start": 13000,
+  "model_seed": 67,
+  "experiment": "foreground",
+  "regression_steps": 450,
+  "diffusion_steps": 3600,
+  "ddim_steps": 20,
+  "batch": 8,
+  "eval_batch": 16,
+  "key_conditions": true,
+  "pytorch": "2.9.1+cu128",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "frames": 16,
+  "image_size": 64,
+  "regression_loss": "equal-mass foreground/background MSE",
+  "shuffle_seed": 22,
+  "diffusion_balanced_loss": "equal-mass foreground/background epsilon MSE"
+}

@@ -1,0 +1,5 @@
+family,metric,original,variant,scenes,original_mean,variant_mean,paired_difference,lower,upper
+warm,success,direct,warm300,150,0.88,0.9833333333333333,0.10333333333333333,0.06,0.15
+warm,foreground_mae,direct,warm300,150,14.804900598170304,33.86176460239268,19.056864004222376,18.687609045126667,19.419855544804125
+occlusion,correct_reappearance,clean,occluded,150,1.0,1.0,0.0,0.0,0.0
+occlusion,false_presence_while_hidden,clean,occluded,150,0.7166666666666667,0.30333333333333334,-0.41333333333333333,-0.49333333333333335,-0.33666666666666667

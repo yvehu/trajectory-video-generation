@@ -1,0 +1,8 @@
+{
+  "kind": "regression",
+  "scenes": 480,
+  "updates": 10000,
+  "eval_start": 17500,
+  "eval_scenes": 150,
+  "draws": 1
+}

@@ -1,0 +1,16 @@
+model,waypoints,placement,clips,route_success,both_routes_correct,invalid_route,upper,lower,mean_waypoint_error_px_when_detected,waypoint_detection_rate,missing_frame_fraction,duplicate_frame_fraction
+diffusion_guided,0,fork,48,0.0,0.0,1.0,0,0,,,0.0651,0.4557
+diffusion_guided,1,fork,48,0.0,0.0,1.0,0,0,14.722,0.5,0.0638,0.4622
+diffusion_guided,1,shared,48,0.0,0.0,1.0,0,0,19.955,0.5,0.0651,0.4766
+diffusion_guided,2,fork,48,0.0,0.0,1.0,0,0,14.043,0.4583,0.0703,0.4583
+diffusion_guided,2,shared,48,0.0,0.0,1.0,0,0,19.908,0.4583,0.0651,0.474
+diffusion_guided,3,fork,48,0.0,0.0,1.0,0,0,14.313,0.3056,0.069,0.5013
+diffusion_guided,3,shared,48,0.0,0.0,1.0,0,0,20.047,0.4167,0.0651,0.487
+diffusion_unguided,0,fork,48,0.0,0.0,1.0,0,0,,,0.2917,0.2656
+regression,0,fork,48,0.0,0.0,1.0,0,0,,,0.0,0.4688
+regression,1,fork,48,0.1667,0.1667,0.8333,4,4,2.842,0.2917,0.0,0.3359
+regression,1,shared,48,0.0,0.0,1.0,0,0,0.61,1.0,0.0,0.4479
+regression,2,fork,48,0.7083,0.6667,0.2917,16,18,0.888,0.8542,0.0,0.0885
+regression,2,shared,48,0.0,0.0,1.0,0,0,0.415,1.0,0.0,0.4479
+regression,3,fork,48,0.8333,0.8333,0.1667,20,20,0.615,1.0,0.0,0.0521
+regression,3,shared,48,0.0,0.0,1.0,0,0,0.354,1.0,0.0,0.4479

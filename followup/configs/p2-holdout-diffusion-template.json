@@ -1,0 +1,10 @@
+{
+  "arch": "film-large",
+  "kind": "diffusion",
+  "scenes": 20000,
+  "updates": 50000,
+  "eval_start": 17500,
+  "eval_scenes": 150,
+  "draws": 2,
+  "ddim_steps": 50
+}

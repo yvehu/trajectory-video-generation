@@ -2,11 +2,9 @@
 
 This DL4CV project generates a 16-frame clip from its endpoints and optional timed waypoints. Two routes around an obstacle share the same endpoint frames. A deterministic regressor and a clean-video diffusion model are evaluated on paired requests with the same scene and waypoint count. A point on the fork identifies the requested route, while a point on the shared path leaves both routes possible.
 
-![Three fork points guide the final EMA model above the obstacle](diffusion-fork-above.gif)
+![Three fork points guide the final EMA model above the obstacle](presentation_assets/diffusion-fork-above.gif)
 
 [Report PDF](final_report_yh3848.pdf)
-
-If browsing the GitHub web upload, download and extract [`trajectory-final-repository.zip`](trajectory-final-repository.zip). It contains the runnable tree and all paths listed below. The PDF in the extracted tree is `report/final_report_yh3848.pdf`.
 
 ## Main results on 150 held-out scenes
 
@@ -24,6 +22,14 @@ Create a Python 3.10.9 environment using your normal environment manager. Execut
 ```sh
 python -m pip install -r requirements.txt
 python demo.py --scene 17510 --waypoints fork3 --route above --out demo.gif
+python demo.py --scene 17510 --waypoints fork3 --route below --out demo_below.gif
+```
+
+Verified in a fresh Python 3.10 environment on Linux CPU:
+
+```text
+demo.gif (cpu) · gate=1, strict=1
+demo_below.gif (cpu) · gate=1, strict=1
 ```
 
 Open `demo.gif` in a browser. The command generates the scene and waypoints, restores the EMA checkpoint, samples with 50-step DDIM, scores the result, and writes a 256×256 GIF. Use `--route below` with the same draw to change the waypoint route. With `--waypoints zero` use `--draw 0` and `--draw 1` to see two noise draws from the same endpoint pair.

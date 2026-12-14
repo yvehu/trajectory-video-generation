@@ -1,0 +1,532 @@
+\documentclass{article}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage[preprint]{icml2027}
+
+\icmltitlerunning{\raisebox{0pt}[6pt]{Sparse Waypoints}}
+
+\newcommand{\barcell}[1]{\rule{#1mm}{1.4ex}}
+\makeatletter
+\renewcommand{\printAffiliationsAndNotice}[1]{%
+  \global\icml@noticeprintedtrue
+  {\let\thefootnote\relax
+   \footnotetext{\hspace*{-\footnotesep}COMS 4995 Deep Learning for Computer Vision, Columbia University.
+   Correspondence: Yve Hu \textless yh3848@columbia.edu\textgreater.\\
+   December 16, 2026.}}%
+}
+\makeatother
+\begin{document}
+\twocolumn[
+\icmltitle{Where Should Sparse Waypoints Go?\\ A Paired Benchmark for Endpoint-Conditioned Video}
+\begin{icmlauthorlist}
+\icmlauthor{Yve Hu}{}
+\end{icmlauthorlist}
+\vskip 0.3in
+]
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+First and last frames can specify an object's endpoints while leaving its motion ambiguous. We benchmark this ambiguity using two routes with identical endpoints. On 150 held-out scenes, three fork waypoints gave the regressor 92.0\% route accuracy averaged over three seeds, versus 0\% for three points on the shared path (paired difference 92.0 percentage points, 95\% scene bootstrap interval 88.7--95.0). The final clean-video diffusion configuration achieved 598/600 gate hits and 457/600 strict hits with three fork points on the holdout. On the same 150-scene holdout, occlusion training reduced false visibility from 215/300 to 91/300 fully hidden frames. On this benchmark, where a waypoint is placed matters more than how many are given.
+\end{abstract}
+
+\section{Introduction}
+An editor specifying the opening and closing images of a shot can fix the beginning and end without fixing the action between them. An object can take either side of an obstacle and arrive in the same place with the same appearance. In that case a method that reconstructs the endpoints accurately can still choose a route that contradicts the editor's intent. Sparse timed coordinates offer an interface for specifying that choice without requiring a full track or an intermediate frame at every time step.
+
+The starting project proposal studied how receptive field changes affected synthetic disk interpolation. A disk moving across a rendered scene remains a convenient subject because its geometry is known and predictions can be checked frame by frame. The benchmark here extends that setup from estimating a single interpolated frame to producing a 16-frame clip. It introduces a fixed obstacle and two possible motions with identical endpoint images. Thus a change in route under paired conditioning can be attributed to pathway information supplied to the model, with the scene and endpoints held fixed.
+
+The benchmark addresses three questions. How much does the temporal placement of a waypoint matter at a fixed waypoint count? Does a model that responds to the waypoint during denoising also follow it when sampling a complete clip? Does learning about occlusion reduce the tendency to render an object when it should be hidden? The experiments compare deterministic regression, pixel-space diffusion, and diagnostic variations on both. A route classifier based on measured disk locations grounds each comparison in outcomes such as taking the required side, producing two disks, or failing to produce a recognizable disk near the obstacle.
+
+Three design choices distinguish the benchmark. Each scene contributes both requests so geometry and brightness cannot explain a paired difference. Waypoint count is varied separately from whether the points reveal the route. The scorer distinguishes a wrong-side trip from a clip with no valid route. This distinction is important for interpreting failures: a sampler that never produces one coherent disk cannot be evaluated as though it were simply guessing among two feasible motions.
+
+\section{Related Work}
+Frame interpolation estimates intermediate images from observed endpoints. FILM handles large inter-frame motion with a multiscale feature extractor and coarse-to-fine motion estimation \citep{reda2022film}. Our endpoint pair is deliberately compatible with two different clips. The paired evaluation tests whether an intermediate cue resolves that ambiguity, a property that reconstruction against a single target track cannot isolate.
+
+DragNUWA conditions video generation on text, images, and spatial trajectories \citep{yin2023dragnuwa}. MotionCtrl separates control of object motion from control of camera motion \citep{wang2024motionctrl}. In our benchmark the camera is fixed, the two candidate clips share their endpoints, and the evaluator varies the number and location of point constraints independently. This setup tests whether an instruction uniquely specifies the motion it is meant to control.
+
+Trajectory-conditioned video generation uses motion inputs to constrain the evolution of a video. ATI injects trajectory information into a pretrained image-to-video model and considers object, local, and camera motion \citep{wang2025ati}. VACE represents reference, mask, and editing conditions in a common video generation interface \citep{jiang2025vace}. Here the available signal is restricted to the endpoint images and a small number of coordinates tied to frame indices. Using synthetic paired clips makes it possible to hold all appearance information fixed and evaluate whether changes in those coordinates cause the requested changes in output. The task consequently measures a narrower capability than either system addresses.
+
+The initial diffusion model predicted noise (\(\epsilon\)), using the forward process of \citet{ho2020ddpm} and the DDIM update of \citet{song2021ddim}. The final model directly predicts the clean clip and uses encoder--decoder skip connections inspired by U-Net \citep{ronneberger2015unet}.
+
+Squared-error regression is a complementary baseline. In an idealized balanced choice between two spatially separated routes, the population optimum for ordinary squared loss is the conditional mean of the two videos. At the fork, averaging puts some intensity on both tracks. Whether either component survives an actual network and threshold also depends on class weighting, capacity, and optimization. The regressor in this study uses foreground-balanced loss, so the conditional-mean argument motivates the baseline and a possible failure mode. The argument does not predict its exact pixel values or force every ambiguous example to show two visible disks.
+
+\section{Paired Benchmark}
+\label{sec:benchmark}
+\subsection{Scene generation and splits}
+Each scene produces two grayscale clips of 16 frames at \(64\times64\) pixels. A bright disk moves left to right across a dark background. A stationary gray obstacle occupies an 11-pixel-wide band horizontally and has a half-height of five to seven pixels. Disk radius is three or four pixels. The simulator advances horizontally at approximately constant speed and displaces the center vertically with a smooth ramp around the obstacle. A symmetric sign change generates the other route. Every rendered disk mask is checked for overlap with the obstacle. The first two and last two frames share the same vertical center on both routes, producing identical first and last images.
+
+A scene ID deterministically sets the start and finish positions, obstacle location and size, disk size, and disk intensity. Each split uses separate scene IDs and places both routes of each scene in the same split. Training obstacle centers lie between columns 28 and 36. Held-out centers are at columns 26 and 39. Training intensities are 218, 238, or 250 on an 8-bit scale, while held-out intensities are 228 or 245. The test therefore shifts some renderer parameters while keeping the same object type, view, and family of motions. Separate ID ranges were used for the pilot, the warm-start selection set, the warm-start holdout, and the three follow-up studies.
+
+The occlusion variant adds a full-height strip rendered over the disk. The strip's 11 columns are centered on the disk's horizontal position at frame index 11. It is visible in both endpoints. Full occlusion is defined geometrically as the disk's entire horizontal extent lying inside the strip, while the first clear frame is the first frame at which its entire extent lies to the right of the strip. With this construction the same geometry labels visibility for both requested routes. This variant measures suppression and appearance recovery under a simple, static occluder.
+
+\subsection{Endpoint and waypoint conditioning}
+The condition comprises the first and last images, broadcast along the 16-frame time axis, and a single sparse heatmap sequence. A waypoint at frame \(t\) and coordinates \((u_t,v_t)\) contributes
+\begin{equation}
+ H_t(x,y) = \exp\left(-\frac{(x-u_t)^2+(y-v_t)^2}{18}\right).
+\end{equation}
+All other frames of the waypoint channel are zero. The time of the heatmap thus encodes when the disk should be there. Image intensities for the inputs and training targets are scaled to \([-1,1]\). The heatmap is in \([0,1]\).
+
+The \emph{fork} placement begins at the first frame of maximum vertical displacement. For counts of two or three, the next one or two frames are added. The \emph{shared} placement takes the first requested number of frame indices from \(1,14,0\), using zero-based indices. The shared coordinates are identical for the two requests, including the third point, which overlaps information already present in the first image. Paired requests with fork points receive opposing heatmaps. Paired requests with shared or zero points receive identical inputs.
+
+In the balanced benchmark, a method that produces one valid route per request and has no distinguishing information can match at most half the requests in expectation. With a fixed seed, a valid route shared by the two requests matches exactly one of them. If a fraction \(q\) of the resulting paired outputs has a valid route, expected requested-route success is \(q/2\). Chance accuracy is therefore 50\% \emph{conditional on a valid output}. A 0\% unconditional rate can reflect invalid clips on every trial instead of a preference for one side. The score explicitly records upper, lower, and invalid output counts.
+
+\section{Models and Evaluation}
+\subsection{Shared architecture}
+Both model classes use the same 3D convolutional backbone. The five input channels are the current video state, the two endpoint images, the waypoint sequence, and a broadcast scalar denoising step. The first block has 12 channels. A strided 3D convolution downsamples space and time by two and increases the channel count to 24. Two 24-channel blocks use dilations of two and three. A transposed convolution restores resolution, its output is concatenated with the first block's activations, and the final block predicts one channel. Blocks use group normalization and SiLU activations. There is no learned object tracker in the sampler or evaluator.
+
+The deterministic path sets the state and time channels to zero and directly predicts a clean clip. To offset the disk's small pixel area, the loss assigns half the total weight to foreground and half to background. For a per-pixel residual \(e_i\) and foreground mask \(F\), the objective is
+\begin{equation}
+ \mathcal{L}_{\mathrm{bal}} =
+ \frac{1}{2|F|}\sum_{i\in F}e_i^2+
+ \frac{1}{2|F^c|}\sum_{i\in F^c}e_i^2.
+\end{equation}
+The mask is derived from clean pixels with normalized intensity greater than 0.4 and is used only during loss computation. In an occluded training frame, masked-out disk pixels carry the occluder's intensity and are treated as background. Duplicating a deterministic inference row for multiple sampling seeds yields identical predictions and is counted only once when reporting the distinct pilot scene--route pairs.
+
+\subsection{Diffusion and warm-start diagnostics}
+Diffusion training samples \(t\) from a 1,000-step cosine-style cumulative noise schedule and constructs
+\begin{equation}
+ V_t = \sqrt{\bar\alpha_t} V + \sqrt{1-\bar\alpha_t}\epsilon,
+ \qquad \epsilon \sim \mathcal{N}(0,I).
+\end{equation}
+The model predicts \(\epsilon\). The pilot compares a guided network with a same-size network trained with its waypoint channel set to zero. The larger follow-up compares standard epsilon MSE with foreground-balanced epsilon MSE and gives both models the waypoint channel. The two objectives share the same noise schedule, conditioning, seed, training scenes, and update budget. In both cases cold sampling begins with Gaussian noise and uses 20 DDIM steps. The endpoint channels condition predictions throughout, and the predictions at the first and last time steps are scored without overwriting them with supplied inputs.
+
+A diagnostic warm start runs the fitted pilot regressor on the same endpoint images and waypoints, adds Gaussian noise to its output at a chosen diffusion time, then denoises with the frozen guided diffusion checkpoint. It receives no ground-truth intermediate frames. A distinct diagnostic corrupts a ground-truth clip and probes reconstruction using correct, opposite, and zero waypoints at fixed noise. That probe deliberately supplies information about the target through the corrupted state and measures local denoising response. It is evaluated independently of full generation.
+
+\subsection{Scoring and controls}
+The CPU scorer thresholds each output at intensity 155 and removes four-connected components smaller than 12 pixels. It estimates a disk center from the unweighted centroid of each remaining component. For route classification, a frame contributes a vote when a detected center is within five columns of the obstacle center. In such frames multiple components, or a single component vertically aligned with the obstacle, yield an invalid vote. The classifier requires at least two votes and unanimous agreement above or below the obstacle. The requested route counts as a hit only when it matches that classification. This is a gate test and does not enforce collision-free motion at every pixel across the clip.
+
+Two supplemental checks test whether the endpoint centers are within five pixels of ground truth with exactly one object at each endpoint, and whether a single object appears in at least 12 of 16 frames. Models can still fail outside the scored gate under the primary route criterion. Duplication and missing-object rates measure the fraction of all frames with multiple or zero detections, respectively. At waypoint frames, the distance to a requested center is evaluated only if exactly one component was detected. Detection coverage is reported with that conditional error, since low error with few valid detections can be misleading.
+
+In the warm-start comparison, foreground mean absolute error (MAE) averages absolute 8-bit intensity differences over target disk pixels. This measures agreement on the disk footprint and complements the route label. It is insensitive to extra pixels elsewhere, which are assessed by duplication checks. For occlusion, the recovery test requires one detected object within five pixels of the target center on the first fully visible frame. The false-visibility score counts fully hidden frames with any retained component. The route and occlusion scorers were sanity-checked using rendered ground truth. The pilot route scorer classified all 144 truth clips in its check correctly, and a separate geometry and visibility check on 1,008 occluded truth clips found correct first-clear recovery and no false visibility.
+
+\section{Experiments}
+Training used PyTorch 2.9.1 with CUDA 12.8, one RTX 4090, AdamW with learning rate \(10^{-3}\), batch size eight, and bfloat16 autocast. For guided training, the count is sampled uniformly from zero to three, and nonzero locations alternate in expectation between fork and shared conditions through independent random sampling. Data shuffling uses seed 22. For sampling, both routes and all waypoint conditions reuse each scene's initial noise for a given sampling seed. Every test set includes both route requests per scene.
+
+\begin{table}[t]
+\caption{Data and optimization budgets. A scene yields two route targets. Test IDs are inclusive. Per-run budgets apply to each model in the corresponding comparison.}
+\label{tab:protocol}
+\centering
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Study & Scenes & Updates & Test IDs\\
+\midrule
+Pilot regression & 240 & 1,000 & 10000--10011\\
+Pilot diffusion & 240 & 2,400 & 10000--10011\\
+Warm selection & -- & -- & 11000--11007\\
+Warm holdout & -- & -- & 12000--12023\\
+Diffusion loss & 480 & 3,600 & 13000--13023\\
+Occlusion training & 480 & 1,800 & 13200--13223\\
+Short regression & 480 & 1,000 & 13400--13423\\
+Long regression & 480 & 10,000 & 13400--13423\\
+Regression holdout & -- & -- & 17500--17649\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The pilot asks whether the fork and shared placements give distinct trends across point counts. There are 24 distinct scene--route requests per condition. Each diffusion condition uses two seeds and therefore has 48 scored draws. The follow-up regression run fixes the larger training split and repeats the experiment with seeds 17, 67, and 1071. This changes network initialization and training waypoint sampling while holding the shuffler, architecture, training budget, and test scenes fixed. The follow-up diffusion comparison also uses 24 test scenes with two seed draws per endpoint pair and requested route, giving 96 scored draws per condition.
+
+Warm-start time was selected using eight scenes. Candidate steps 100, 300, and 600 gave 14, 16, and 16 correct requests out of 16, with foreground MAE of 20.00, 33.04, and 47.79 respectively. The direct regressor achieved 13/16 and 14.19 MAE. Step 300 was fixed for the separate holdout as the lowest-error warm start among the two tested settings tied on route count. That holdout compares both methods on the same 48 requests. The uncertainty estimate resamples whole scenes, preserving both requests within each resampled scene.
+
+\section{Results}
+\subsection{Waypoint placement controls the requested route}
+Fork waypoints substantially increased route accuracy on the 150-scene holdout. Figure~\ref{fig:count} shows the mean across the three 10,000-update regression checkpoints. One fork point gave 78.8\% route accuracy, two gave 90.8\%, and three gave 92.0\%. The zero-point condition and all shared-point conditions gave 0\%. At three points, the fork-minus-shared gap was 92.0 percentage points (95\% interval 88.7--95.0). The paired bootstrap resamples scenes while retaining both route requests and all three checkpoints together. The figure instead shows variation across training seeds.
+
+\begin{figure}[t]
+\centering
+\setlength{\unitlength}{1pt}
+\begin{picture}(226,116)
+\put(35,25){\line(1,0){177}}
+\put(35,25){\line(0,1){77}}
+\put(31,25){\makebox(0,0)[r]{\scriptsize 0\%}}
+\put(31,62.5){\makebox(0,0)[r]{\scriptsize 50\%}}
+\put(35,62.5){\color{black!20}\line(1,0){177}}
+\put(31,100){\makebox(0,0)[r]{\scriptsize 100\%}}
+\put(35,100){\color{black!20}\line(1,0){177}}
+\put(47,13){\makebox(0,0){\scriptsize 0}}
+\put(97,13){\makebox(0,0){\scriptsize 1}}
+\put(147,13){\makebox(0,0){\scriptsize 2}}
+\put(197,13){\makebox(0,0){\scriptsize 3}}
+\put(125,2){\makebox(0,0){\scriptsize Waypoint count}}
+{\color{orange!85!black}
+\qbezier(47,25.00)(72.00,25.00)(97,25.00)
+\qbezier(97,25.00)(122.00,25.00)(147,25.00)
+\qbezier(147,25.00)(172.00,25.00)(197,25.00)
+\put(45,23.00){\rule{4pt}{4pt}}
+\put(95,23.00){\rule{4pt}{4pt}}
+\put(145,23.00){\rule{4pt}{4pt}}
+\put(195,23.00){\rule{4pt}{4pt}}
+}
+{\color{blue!65!black}
+\qbezier(47,25.00)(72.00,54.54)(97,84.08)
+\qbezier(97,84.08)(122.00,88.58)(147,93.08)
+\qbezier(147,93.08)(172.00,93.54)(197,94.00)
+\put(45,23.00){\rule{4pt}{4pt}}
+\put(97,81.16){\line(0,1){5.84}}
+\put(94,81.16){\line(1,0){6}}
+\put(94,87.00){\line(1,0){6}}
+\put(95,82.08){\rule{4pt}{4pt}}
+\put(147,88.82){\line(0,1){8.52}}
+\put(144,88.82){\line(1,0){6}}
+\put(144,97.34){\line(1,0){6}}
+\put(145,91.08){\rule{4pt}{4pt}}
+\put(197,88.78){\line(0,1){10.44}}
+\put(194,88.78){\line(1,0){6}}
+\put(194,99.22){\line(1,0){6}}
+\put(195,92.00){\rule{4pt}{4pt}}
+}
+\put(110,57){\color{blue!65!black}\scriptsize Fork}
+\put(156,37){\color{orange!85!black}\scriptsize Shared}
+\put(39,111){\makebox(0,0)[l]{\scriptsize Requested-route accuracy}}
+\end{picture}
+\caption{Regression on the 150-scene holdout after 10,000 updates. Each seed predicts the same 300 route requests per point count and placement. Markers show the mean of three seeds and bars show one sample standard deviation across seeds. Both placements coincide at zero points.}
+\label{fig:count}
+\end{figure}
+
+The earlier 12-scene pilot shows how local guidance and global routing can diverge. At three shared points, the regressor met the one-object criterion at every marker and had 0.35 pixels of mean marker error, yet no clip passed the route test. These markers sit in the shared part of the track, where it can be easy to localize the disk without choosing a coherent intervening route. At three fork points, the same model detected all requested marker frames with 0.62 pixels of mean error. Its duplicate-frame fraction fell from 46.9\% without points to 5.2\% with three fork points. In the larger holdout, the gain from adding a second fork point was larger than the gain from adding a third.
+
+Changing the detector threshold from 135 to 155 to 175 gave 20, 20, and 22 of 24 distinct pilot regression hits with three fork points. At the primary threshold, adding endpoint and single-object checks retained the same count. For guided diffusion, changing these thresholds did not recover a valid requested route in that pilot condition. Unguided diffusion produced one hit out of 48 draws at the highest threshold, but that clip failed the additional endpoint and single-object checks. These checks make the primary conclusions less dependent on one threshold while retaining the limitations of the detector on diffuse or connected artifacts.
+
+Figure~\ref{fig:clips} illustrates the paired protocol on the first held-out scene. The endpoint pair is identical across the requests and the fork-conditioned regressions take opposite sides. The zero-condition prediction is identical across requests.
+
+
+\begin{figure*}[t]
+\centering
+\begingroup
+\setlength{\unitlength}{1.15pt}
+\newcommand{\pix}[4]{\put(#1,#2){\color{level#4}\rule{#3\unitlength}{1.04\unitlength}}}
+\newcommand{\thumb}[1]{\begin{picture}(32,32)\put(0,0){\color{level0}\rule{32\unitlength}{32\unitlength}}#1\end{picture}}
+\definecolor{level0}{gray}{0.06}\definecolor{level1}{gray}{0.30}
+\definecolor{level2}{gray}{0.51}\definecolor{level3}{gray}{0.72}\definecolor{level4}{gray}{0.94}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & Frame 0 & Frame 7 & Frame 11 & Frame 15\\
+\midrule
+Target above & \thumb{% 
+\pix{17}{19}{6}{1}\pix{3}{18}{1}{1}\pix{4}{18}{1}{3}\pix{5}{18}{1}{2}\pix{17}{18}{6}{1}\pix{3}{17}{3}{4}\pix{6}{17}{1}{2}%
+\pix{17}{17}{6}{1}\pix{2}{16}{1}{1}\pix{3}{16}{3}{4}\pix{6}{16}{1}{3}\pix{17}{16}{6}{1}\pix{3}{15}{1}{3}\pix{4}{15}{2}{4}%
+\pix{6}{15}{1}{1}\pix{17}{15}{6}{1}\pix{4}{14}{1}{1}\pix{17}{14}{6}{1}\pix{17}{13}{5}{1}}
+ & \thumb{% 
+\pix{15}{25}{1}{1}\pix{13}{24}{1}{1}\pix{14}{24}{2}{4}\pix{16}{24}{1}{3}\pix{13}{23}{1}{3}\pix{14}{23}{3}{4}\pix{17}{23}{1}{1}%
+\pix{13}{22}{1}{2}\pix{14}{22}{3}{4}\pix{14}{21}{1}{2}\pix{15}{21}{1}{3}\pix{16}{21}{1}{1}\pix{17}{19}{6}{1}\pix{17}{18}{6}{1}%
+\pix{17}{17}{6}{1}\pix{17}{16}{6}{1}\pix{17}{15}{6}{1}\pix{17}{14}{6}{1}\pix{17}{13}{5}{1}}
+ & \thumb{% 
+\pix{21}{25}{1}{1}\pix{19}{24}{1}{1}\pix{20}{24}{2}{4}\pix{22}{24}{1}{3}\pix{19}{23}{1}{3}\pix{20}{23}{3}{4}\pix{23}{23}{1}{1}%
+\pix{19}{22}{1}{2}\pix{20}{22}{3}{4}\pix{20}{21}{1}{2}\pix{21}{21}{1}{3}\pix{22}{21}{1}{1}\pix{17}{19}{6}{1}\pix{17}{18}{6}{1}%
+\pix{17}{17}{6}{1}\pix{17}{16}{6}{1}\pix{17}{15}{6}{1}\pix{17}{14}{6}{1}\pix{17}{13}{5}{1}}
+ & \thumb{% 
+\pix{17}{19}{6}{1}\pix{17}{18}{6}{1}\pix{26}{18}{1}{2}\pix{27}{18}{1}{3}\pix{28}{18}{1}{1}\pix{17}{17}{6}{1}\pix{25}{17}{1}{2}%
+\pix{26}{17}{3}{4}\pix{17}{16}{6}{1}\pix{25}{16}{1}{3}\pix{26}{16}{3}{4}\pix{29}{16}{1}{1}\pix{17}{15}{6}{1}\pix{25}{15}{1}{1}%
+\pix{26}{15}{2}{4}\pix{28}{15}{1}{3}\pix{17}{14}{6}{1}\pix{27}{14}{1}{1}\pix{17}{13}{5}{1}}
+\\[2pt]
+Target below & \thumb{% 
+\pix{17}{19}{6}{1}\pix{3}{18}{1}{1}\pix{4}{18}{1}{3}\pix{5}{18}{1}{2}\pix{17}{18}{6}{1}\pix{3}{17}{3}{4}\pix{6}{17}{1}{2}%
+\pix{17}{17}{6}{1}\pix{2}{16}{1}{1}\pix{3}{16}{3}{4}\pix{6}{16}{1}{3}\pix{17}{16}{6}{1}\pix{3}{15}{1}{3}\pix{4}{15}{2}{4}%
+\pix{6}{15}{1}{1}\pix{17}{15}{6}{1}\pix{4}{14}{1}{1}\pix{17}{14}{6}{1}\pix{17}{13}{5}{1}}
+ & \thumb{% 
+\pix{17}{19}{6}{1}\pix{17}{18}{6}{1}\pix{17}{17}{6}{1}\pix{17}{16}{6}{1}\pix{17}{15}{6}{1}\pix{17}{14}{6}{1}\pix{17}{13}{5}{1}%
+\pix{15}{12}{1}{1}\pix{13}{11}{1}{1}\pix{14}{11}{2}{4}\pix{16}{11}{1}{3}\pix{13}{10}{1}{3}\pix{14}{10}{3}{4}\pix{17}{10}{1}{1}%
+\pix{13}{9}{1}{2}\pix{14}{9}{3}{4}\pix{14}{8}{1}{2}\pix{15}{8}{1}{3}\pix{16}{8}{1}{1}}
+ & \thumb{% 
+\pix{17}{19}{6}{1}\pix{17}{18}{6}{1}\pix{17}{17}{6}{1}\pix{17}{16}{6}{1}\pix{17}{15}{6}{1}\pix{17}{14}{6}{1}\pix{17}{13}{5}{1}%
+\pix{21}{12}{1}{1}\pix{19}{11}{1}{1}\pix{20}{11}{2}{4}\pix{22}{11}{1}{3}\pix{19}{10}{1}{3}\pix{20}{10}{3}{4}\pix{23}{10}{1}{1}%
+\pix{19}{9}{1}{2}\pix{20}{9}{3}{4}\pix{20}{8}{1}{2}\pix{21}{8}{1}{3}\pix{22}{8}{1}{1}}
+ & \thumb{% 
+\pix{17}{19}{6}{1}\pix{17}{18}{6}{1}\pix{26}{18}{1}{2}\pix{27}{18}{1}{3}\pix{28}{18}{1}{1}\pix{17}{17}{6}{1}\pix{25}{17}{1}{2}%
+\pix{26}{17}{3}{4}\pix{17}{16}{6}{1}\pix{25}{16}{1}{3}\pix{26}{16}{3}{4}\pix{29}{16}{1}{1}\pix{17}{15}{6}{1}\pix{25}{15}{1}{1}%
+\pix{26}{15}{2}{4}\pix{28}{15}{1}{3}\pix{17}{14}{6}{1}\pix{27}{14}{1}{1}\pix{17}{13}{5}{1}}
+\\[2pt]
+Regression / zero & \thumb{% 
+\pix{14}{24}{1}{1}\pix{14}{23}{2}{1}\pix{14}{22}{1}{1}\pix{7}{21}{4}{1}\pix{14}{21}{1}{1}\pix{6}{20}{6}{1}\pix{14}{20}{1}{1}%
+\pix{18}{20}{1}{1}\pix{24}{20}{1}{1}\pix{8}{19}{4}{1}\pix{17}{19}{5}{1}\pix{24}{19}{1}{1}\pix{3}{18}{1}{2}\pix{4}{18}{1}{4}%
+\pix{5}{18}{1}{3}\pix{6}{18}{1}{1}\pix{10}{18}{2}{1}\pix{17}{18}{5}{1}\pix{24}{18}{2}{1}\pix{2}{17}{1}{1}\pix{3}{17}{3}{4}%
+\pix{6}{17}{1}{3}\pix{7}{17}{1}{1}\pix{17}{17}{5}{1}\pix{24}{17}{2}{1}\pix{2}{16}{1}{2}\pix{3}{16}{4}{4}\pix{7}{16}{1}{1}%
+\pix{17}{16}{5}{1}\pix{24}{16}{2}{1}\pix{2}{15}{1}{1}\pix{3}{15}{3}{4}\pix{6}{15}{1}{2}\pix{17}{15}{5}{1}\pix{24}{15}{1}{1}%
+\pix{3}{14}{1}{1}\pix{4}{14}{1}{2}\pix{5}{14}{1}{1}\pix{17}{14}{5}{1}\pix{24}{14}{1}{1}\pix{8}{13}{2}{1}\pix{14}{13}{1}{1}%
+\pix{17}{13}{5}{1}\pix{7}{12}{3}{1}\pix{14}{12}{1}{1}\pix{8}{11}{1}{1}}
+ & \thumb{% 
+\pix{14}{25}{2}{1}\pix{16}{25}{4}{2}\pix{13}{24}{1}{2}\pix{14}{24}{1}{3}\pix{15}{24}{4}{4}\pix{19}{24}{1}{3}\pix{20}{24}{1}{1}%
+\pix{13}{23}{1}{3}\pix{14}{23}{5}{4}\pix{19}{23}{1}{2}\pix{25}{23}{1}{1}\pix{13}{22}{1}{2}\pix{14}{22}{5}{4}\pix{19}{22}{1}{2}%
+\pix{13}{21}{1}{2}\pix{14}{21}{2}{3}\pix{16}{21}{2}{4}\pix{18}{21}{1}{3}\pix{19}{21}{1}{1}\pix{13}{20}{5}{1}\pix{17}{19}{4}{1}%
+\pix{21}{19}{1}{2}\pix{22}{19}{1}{1}\pix{17}{18}{5}{1}\pix{17}{17}{5}{1}\pix{17}{16}{5}{1}\pix{12}{15}{1}{1}\pix{17}{15}{6}{1}%
+\pix{12}{14}{2}{1}\pix{17}{14}{6}{1}\pix{13}{13}{2}{1}\pix{17}{13}{1}{1}\pix{21}{13}{1}{1}\pix{13}{12}{1}{1}\pix{14}{12}{1}{2}%
+\pix{15}{12}{3}{3}\pix{18}{12}{1}{2}\pix{13}{11}{1}{2}\pix{14}{11}{4}{4}\pix{18}{11}{1}{3}\pix{19}{11}{1}{2}\pix{20}{11}{1}{1}%
+\pix{13}{10}{1}{2}\pix{14}{10}{5}{4}\pix{19}{10}{1}{3}\pix{20}{10}{1}{1}\pix{13}{9}{1}{2}\pix{14}{9}{5}{4}\pix{19}{9}{1}{3}%
+\pix{20}{9}{1}{1}\pix{13}{8}{1}{1}\pix{14}{8}{1}{2}\pix{15}{8}{2}{3}\pix{17}{8}{2}{4}\pix{19}{8}{1}{3}\pix{20}{8}{1}{2}%
+\pix{21}{8}{1}{1}\pix{15}{7}{6}{1}}
+ & \thumb{% 
+\pix{20}{25}{1}{1}\pix{21}{25}{1}{2}\pix{22}{25}{1}{3}\pix{23}{25}{2}{2}\pix{25}{25}{1}{1}\pix{19}{24}{1}{1}\pix{20}{24}{1}{3}%
+\pix{21}{24}{3}{4}\pix{24}{24}{1}{2}\pix{25}{24}{1}{1}\pix{19}{23}{1}{2}\pix{20}{23}{3}{4}\pix{23}{23}{1}{3}\pix{24}{23}{1}{1}%
+\pix{19}{22}{1}{2}\pix{20}{22}{3}{4}\pix{23}{22}{1}{3}\pix{19}{21}{1}{1}\pix{20}{21}{1}{3}\pix{21}{21}{2}{4}\pix{23}{21}{1}{1}%
+\pix{21}{20}{2}{1}\pix{17}{19}{4}{1}\pix{21}{19}{1}{2}\pix{22}{19}{1}{1}\pix{17}{18}{4}{1}\pix{21}{18}{1}{2}\pix{22}{18}{1}{1}%
+\pix{17}{17}{3}{1}\pix{20}{17}{2}{2}\pix{22}{17}{1}{1}\pix{25}{17}{2}{1}\pix{17}{16}{2}{1}\pix{19}{16}{1}{2}\pix{20}{16}{3}{1}%
+\pix{24}{16}{2}{1}\pix{11}{15}{2}{1}\pix{17}{15}{6}{1}\pix{24}{15}{2}{1}\pix{11}{14}{2}{1}\pix{17}{14}{6}{1}\pix{11}{13}{2}{1}%
+\pix{21}{13}{1}{1}\pix{19}{12}{1}{1}\pix{20}{12}{3}{2}\pix{18}{11}{1}{1}\pix{19}{11}{1}{3}\pix{20}{11}{3}{4}\pix{23}{11}{1}{2}%
+\pix{18}{10}{1}{1}\pix{19}{10}{1}{3}\pix{20}{10}{3}{4}\pix{23}{10}{1}{3}\pix{24}{10}{1}{1}\pix{19}{9}{1}{2}\pix{20}{9}{4}{4}%
+\pix{24}{9}{1}{3}\pix{25}{9}{1}{2}\pix{26}{9}{1}{1}\pix{20}{8}{1}{2}\pix{21}{8}{1}{3}\pix{22}{8}{1}{4}\pix{23}{8}{2}{3}%
+\pix{25}{8}{1}{2}\pix{26}{8}{1}{1}\pix{21}{7}{4}{1}}
+ & \thumb{% 
+\pix{21}{22}{1}{1}\pix{17}{19}{5}{1}\pix{17}{18}{6}{1}\pix{25}{18}{1}{1}\pix{26}{18}{1}{3}\pix{27}{18}{1}{4}\pix{28}{18}{1}{2}%
+\pix{17}{17}{8}{1}\pix{25}{17}{1}{3}\pix{26}{17}{3}{4}\pix{29}{17}{1}{1}\pix{17}{16}{8}{1}\pix{25}{16}{1}{3}\pix{26}{16}{3}{4}%
+\pix{29}{16}{1}{2}\pix{17}{15}{2}{1}\pix{22}{15}{2}{1}\pix{25}{15}{1}{2}\pix{26}{15}{3}{4}\pix{17}{14}{2}{1}\pix{22}{14}{2}{1}%
+\pix{27}{14}{1}{2}}
+\\[2pt]
+Regression / above & \thumb{% 
+\pix{21}{28}{2}{1}\pix{20}{27}{3}{1}\pix{20}{26}{4}{1}\pix{22}{25}{1}{1}\pix{24}{23}{1}{1}\pix{24}{22}{1}{1}\pix{24}{21}{1}{1}%
+\pix{19}{20}{1}{1}\pix{24}{20}{1}{1}\pix{17}{19}{8}{1}\pix{3}{18}{1}{2}\pix{4}{18}{1}{4}\pix{5}{18}{1}{3}\pix{6}{18}{1}{1}%
+\pix{17}{18}{5}{1}\pix{23}{18}{2}{1}\pix{2}{17}{1}{1}\pix{3}{17}{3}{4}\pix{6}{17}{1}{3}\pix{7}{17}{1}{1}\pix{17}{17}{5}{1}%
+\pix{23}{17}{3}{1}\pix{2}{16}{1}{2}\pix{3}{16}{4}{4}\pix{7}{16}{1}{1}\pix{17}{16}{5}{1}\pix{24}{16}{2}{1}\pix{2}{15}{1}{1}%
+\pix{3}{15}{1}{3}\pix{4}{15}{2}{4}\pix{6}{15}{1}{2}\pix{17}{15}{5}{1}\pix{24}{15}{2}{1}\pix{3}{14}{1}{1}\pix{4}{14}{1}{2}%
+\pix{5}{14}{1}{1}\pix{17}{14}{5}{1}\pix{24}{14}{2}{1}}
+ & \thumb{% 
+\pix{13}{26}{3}{1}\pix{12}{25}{1}{1}\pix{13}{25}{1}{2}\pix{14}{25}{2}{3}\pix{16}{25}{1}{2}\pix{12}{24}{1}{2}\pix{13}{24}{4}{4}%
+\pix{17}{24}{1}{2}\pix{12}{23}{1}{2}\pix{13}{23}{4}{4}\pix{17}{23}{1}{3}\pix{18}{23}{1}{1}\pix{12}{22}{1}{1}\pix{13}{22}{4}{4}%
+\pix{17}{22}{1}{3}\pix{13}{21}{1}{2}\pix{14}{21}{3}{4}\pix{17}{21}{1}{2}\pix{13}{20}{1}{1}\pix{14}{20}{1}{2}\pix{15}{20}{1}{3}%
+\pix{16}{20}{1}{2}\pix{14}{19}{2}{1}\pix{17}{19}{4}{1}\pix{21}{19}{1}{2}\pix{22}{19}{1}{1}\pix{14}{18}{1}{1}\pix{17}{18}{3}{1}%
+\pix{20}{18}{2}{2}\pix{22}{18}{1}{1}\pix{17}{17}{3}{1}\pix{20}{17}{1}{2}\pix{21}{17}{1}{1}\pix{17}{16}{5}{1}\pix{17}{15}{6}{1}%
+\pix{17}{14}{6}{1}\pix{21}{13}{1}{1}\pix{17}{11}{1}{1}\pix{16}{10}{2}{1}}
+ & \thumb{% 
+\pix{19}{25}{1}{1}\pix{20}{25}{2}{3}\pix{22}{25}{1}{2}\pix{23}{25}{1}{1}\pix{18}{24}{1}{1}\pix{19}{24}{4}{4}\pix{23}{24}{1}{2}%
+\pix{18}{23}{1}{3}\pix{19}{23}{4}{4}\pix{23}{23}{1}{3}\pix{18}{22}{1}{2}\pix{19}{22}{4}{4}\pix{23}{22}{1}{2}\pix{19}{21}{1}{2}%
+\pix{20}{21}{2}{4}\pix{22}{21}{1}{3}\pix{23}{21}{1}{1}\pix{20}{20}{1}{1}\pix{21}{20}{1}{2}\pix{22}{20}{1}{1}\pix{17}{19}{6}{1}%
+\pix{17}{18}{6}{1}\pix{17}{17}{6}{1}\pix{17}{16}{5}{1}\pix{17}{15}{5}{1}\pix{17}{14}{5}{1}\pix{21}{12}{2}{1}\pix{19}{11}{1}{1}%
+\pix{20}{11}{1}{2}\pix{21}{11}{1}{3}\pix{22}{11}{1}{2}\pix{23}{11}{1}{1}\pix{19}{10}{1}{1}\pix{20}{10}{1}{2}\pix{21}{10}{2}{3}%
+\pix{23}{10}{1}{2}\pix{24}{10}{1}{1}\pix{20}{9}{1}{1}\pix{21}{9}{3}{2}\pix{24}{9}{2}{1}\pix{21}{8}{5}{1}}
+ & \thumb{% 
+\pix{22}{24}{1}{1}\pix{21}{23}{1}{1}\pix{17}{19}{6}{1}\pix{17}{18}{6}{1}\pix{25}{18}{1}{1}\pix{26}{18}{2}{3}\pix{28}{18}{1}{1}%
+\pix{17}{17}{6}{1}\pix{24}{17}{1}{1}\pix{25}{17}{1}{3}\pix{26}{17}{3}{4}\pix{29}{17}{1}{1}\pix{17}{16}{6}{1}\pix{24}{16}{1}{1}%
+\pix{25}{16}{1}{3}\pix{26}{16}{3}{4}\pix{29}{16}{1}{2}\pix{17}{15}{3}{1}\pix{22}{15}{1}{1}\pix{25}{15}{1}{1}\pix{26}{15}{3}{4}%
+\pix{17}{14}{3}{1}\pix{27}{14}{1}{2}\pix{28}{14}{1}{1}}
+\\[2pt]
+Regression / below & \thumb{% 
+\pix{24}{22}{1}{1}\pix{24}{21}{2}{1}\pix{24}{20}{1}{1}\pix{17}{19}{5}{1}\pix{23}{19}{2}{1}\pix{3}{18}{1}{2}\pix{4}{18}{1}{4}%
+\pix{5}{18}{1}{3}\pix{6}{18}{1}{1}\pix{17}{18}{5}{1}\pix{24}{18}{2}{1}\pix{2}{17}{1}{1}\pix{3}{17}{3}{4}\pix{6}{17}{1}{3}%
+\pix{7}{17}{1}{1}\pix{17}{17}{5}{1}\pix{24}{17}{2}{1}\pix{2}{16}{1}{2}\pix{3}{16}{4}{4}\pix{7}{16}{1}{1}\pix{17}{16}{5}{1}%
+\pix{24}{16}{2}{1}\pix{2}{15}{1}{1}\pix{3}{15}{1}{3}\pix{4}{15}{2}{4}\pix{6}{15}{1}{2}\pix{11}{15}{1}{1}\pix{17}{15}{5}{1}%
+\pix{23}{15}{3}{1}\pix{3}{14}{1}{1}\pix{4}{14}{1}{2}\pix{11}{14}{1}{1}\pix{17}{14}{9}{1}\pix{21}{13}{4}{1}}
+ & \thumb{% 
+\pix{17}{19}{4}{1}\pix{21}{19}{1}{2}\pix{22}{19}{1}{1}\pix{17}{18}{5}{1}\pix{17}{17}{5}{1}\pix{17}{16}{5}{1}\pix{17}{15}{5}{1}%
+\pix{13}{14}{2}{1}\pix{17}{14}{6}{1}\pix{12}{13}{1}{1}\pix{13}{13}{3}{2}\pix{16}{13}{6}{1}\pix{12}{12}{1}{2}\pix{13}{12}{1}{3}%
+\pix{14}{12}{2}{4}\pix{16}{12}{1}{3}\pix{17}{12}{1}{1}\pix{12}{11}{1}{3}\pix{13}{11}{4}{4}\pix{17}{11}{1}{3}\pix{12}{10}{1}{2}%
+\pix{13}{10}{4}{4}\pix{17}{10}{1}{3}\pix{18}{10}{1}{1}\pix{12}{9}{1}{1}\pix{13}{9}{1}{3}\pix{14}{9}{3}{4}\pix{17}{9}{1}{3}%
+\pix{13}{8}{1}{2}\pix{14}{8}{1}{3}\pix{15}{8}{1}{4}\pix{16}{8}{1}{3}\pix{17}{8}{1}{1}\pix{14}{7}{1}{1}\pix{15}{7}{1}{2}%
+\pix{16}{7}{1}{1}}
+ & \thumb{% 
+\pix{21}{24}{1}{1}\pix{22}{24}{1}{2}\pix{23}{24}{1}{1}\pix{20}{23}{1}{1}\pix{21}{23}{1}{2}\pix{22}{23}{1}{3}\pix{23}{23}{1}{1}%
+\pix{20}{22}{1}{1}\pix{21}{22}{2}{3}\pix{23}{22}{1}{1}\pix{20}{21}{1}{1}\pix{21}{21}{2}{2}\pix{23}{21}{1}{1}\pix{17}{19}{4}{1}%
+\pix{21}{19}{1}{2}\pix{22}{19}{1}{1}\pix{17}{18}{4}{1}\pix{21}{18}{1}{2}\pix{22}{18}{1}{1}\pix{17}{17}{6}{1}\pix{17}{16}{5}{1}%
+\pix{17}{15}{6}{1}\pix{17}{14}{6}{1}\pix{17}{13}{5}{1}\pix{19}{12}{1}{1}\pix{20}{12}{1}{3}\pix{21}{12}{2}{2}\pix{23}{12}{1}{1}%
+\pix{18}{11}{1}{2}\pix{19}{11}{4}{4}\pix{23}{11}{1}{2}\pix{18}{10}{1}{3}\pix{19}{10}{4}{4}\pix{23}{10}{1}{3}\pix{24}{10}{1}{1}%
+\pix{18}{9}{1}{2}\pix{19}{9}{4}{4}\pix{23}{9}{1}{3}\pix{24}{9}{1}{1}\pix{19}{8}{1}{2}\pix{20}{8}{2}{4}\pix{22}{8}{1}{3}%
+\pix{23}{8}{1}{2}\pix{20}{7}{3}{1}}
+ & \thumb{% 
+\pix{23}{20}{1}{1}\pix{17}{19}{5}{1}\pix{17}{18}{6}{1}\pix{25}{18}{1}{1}\pix{26}{18}{2}{3}\pix{28}{18}{1}{2}\pix{17}{17}{6}{1}%
+\pix{24}{17}{1}{1}\pix{25}{17}{1}{3}\pix{26}{17}{3}{4}\pix{29}{17}{1}{1}\pix{17}{16}{6}{1}\pix{24}{16}{1}{1}\pix{25}{16}{1}{3}%
+\pix{26}{16}{3}{4}\pix{29}{16}{1}{2}\pix{17}{15}{6}{1}\pix{25}{15}{1}{2}\pix{26}{15}{3}{4}\pix{17}{14}{6}{1}\pix{27}{14}{1}{2}%
+\pix{28}{14}{1}{1}}
+\\[2pt]
+\bottomrule
+\end{tabular}
+\endgroup
+\caption{One paired pilot scene (10000), showing the same endpoints and opposing routes. The three-point outputs use fork waypoints. The zero-point regressor produces identical outputs for both requests. Thumbnails display 2-by-2 averaged predictions in five intensity bins for legibility. All scores use the full-resolution, unbinned arrays.}
+\label{fig:clips}
+\end{figure*}
+
+\subsection{Longer training reduced the observed seed spread}
+On the same 48 development requests, the spread across seeds contracted from 45 correct requests at 1,000 updates to four at 10,000. The 10,000-update recipe used 500 steps of warmup and cosine decay, so duration and schedule changed together (Table~\ref{tab:seeds}). Validation-loss medians changed by $-4.1\%$, $+1.4\%$, and $+1.3\%$ between the final two 1,000-update windows. This supports reporting a more consistent recipe, with two of three runs meeting the two-percent flatness check.
+
+\begin{table}[t]
+\caption{Three fork waypoints. The 1,000-update runs use the short training budget. The 10,000-update runs also change the learning-rate schedule. Holdout columns evaluate the frozen 10,000-update checkpoints.}
+\label{tab:seeds}
+\centering\small
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+Seed & 1k dev. & 10k dev. & Gate & Strict\\
+\midrule
+17 & 29/48 & 48/48 & 300/300 & 191/300\\
+67 & 45/48 & 45/48 & 266/300 & 216/300\\
+1071 & 0/48 & 44/48 & 262/300 & 211/300\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The gate score requires the detected disk to pass the obstacle on the requested side. Strict success additionally requires exactly one retained component in all 16 frames. For seed 17, 300 paths passed the gate and 191 passed the strict check. Across seeds, 210 of the 828 gate hits failed the strict check because at least one frame had a missing or duplicate detection. This separates a correct route from a clip that consistently renders one object.
+
+\subsection{Cold diffusion fails the route criterion}
+The pilot guided and unguided diffusion checkpoints both achieved zero requested-route hits at the primary threshold. The larger follow-up changed the training objective and repeated the zero-point, shared-three, and fork-three comparisons on independent test scenes. Both loss variants yielded 0/96 correct and 96/96 invalid in each condition. The observed distribution contains no valid upper or lower paths, so it provides no evidence about whether an otherwise functioning unguided sampler would balance both modes.
+
+At three fork points, balancing the training loss reduced duplicate frames from 79.3\% to 56.6\%. Missing-object frames increased from 0.5\% to 4.5\%, and detection coverage at the requested timestamps rose from 22.6\% to 30.6\%. Conditional marker error remained large, at 14.69 and 14.43 pixels respectively. The objective changed the frequency of detectable artifacts without solving the route-selection problem. The source of failure could include architecture capacity, timestep conditioning, optimization, or accumulated sampling error. The comparison isolates the loss change under one training recipe and does not identify which remaining factor dominates.
+
+
+\subsection{Repeated diffusion sanity checks}
+\label{sec:diffusion-sanity}
+Cold-start failure persists on the original architecture's training scenes, ruling out the held-out parameter shift as its sole explanation. We trained with three fork points and both routes per scene, using independent initial-noise draws and 5,000 updates per run. The stricter sanity criterion requires the route test and exactly one detected component on every frame. We pre-specified a 90\% pass threshold for this criterion. Checkpoint-level loss and sampling scores are recorded separately.
+
+The cumulative noise schedule is monotone, from 0.999842 to 0.0001. When supplied with the true epsilon, inversion reconstructed the clean clip within \(2.0\times10^{-5}\) in maximum absolute normalized pixel error. The analytical one-step DDIM transition matched the directly constructed noisy state within \(6.0\times10^{-6}\). This checks the scheduler and update algebra on known inputs. It does not imply that a fitted denoiser produces a useful estimate near the Gaussian start.
+
+\begin{table}[t]
+\caption{Diffusion sanity-check results on the training scenes at 5,000 updates. Strict success additionally requires exactly one object each frame. The sampler-only rows share the original one-scene checkpoint and noise draws.}
+\label{tab:overfit}
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Setup & Steps & Gate hit & Strict hit\\
+\midrule
+Original, one scene & 20 & 0/64 & 0/64\\
+Original, eight scenes & 20 & 0/256 & 0/256\\
+One scene, same weights & 50 & 2/64 & 0/64\\
+One scene, same weights & 100 & 20/64 & 0/64\\
+One scene, adjusted clip & 20 & 0/64 & 0/64\\
+FiLM, one scene & 20 & 0/64 & 0/64\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The original one-scene checkpoint with 20 DDIM steps gave no valid route in 64 draws. At 100 steps, 20/64 passed the gate test, but none passed the all-frame criterion (Table~\ref{tab:overfit}). An alternative DDIM update recomputed epsilon from the clipped clean prediction before taking the transition. At the same checkpoint and 20 steps it did not recover any routes. In a frozen oracle-state probe at step 999, the input supplied with correct waypoints had about 90\% of raw clean estimates outside \([-1,1]\) before clipping. The conversion from epsilon error to clean-estimate error multiplies by \(\sqrt{(1-\bar\alpha_t)/\bar\alpha_t}\), approximately 100 at this timestep. This exposes a mechanism by which low noise-prediction loss can coexist with poor sampled clips. A change of prediction target is needed to test its contribution to the failure.
+
+On eight training scenes the original model gave 0/256 gate hits and 0/256 strict hits. The compact residual backbone with sinusoidal FiLM time conditioning gave 0/64 gate hits and 0/64 strict hits on one scene. Its block structure changed along with the time encoding, so the result tests the combined design. The epsilon-based runs did not pass the strict training-scene check.
+
+
+
+\begin{table}[t]
+\caption{Follow-up compute on one RTX 4090, batch eight. Wall time is recorded at the final update and includes earlier checkpoint evaluations. Memory is peak PyTorch allocation.}
+\label{tab:followup-compute}
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Run & Updates & Wall (s) & MiB\\
+\midrule
+Diffusion / 1 scene & 5,000 & 178 & 370\\
+Diffusion / 8 scenes & 5,000 & 145 & 370\\
+FiLM / 1 scene & 5,000 & 150 & 358\\
+Regression / seed 17 & 10,000 & 281 & 368\\
+Regression / seed 67 & 10,000 & 279 & 368\\
+Regression / seed 1071 & 10,000 & 287 & 368\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Direct clean-video prediction passes the single-scene check}
+We tested a clean-video target with the original scalar-time backbone, batch 32, full float32 precision, and a 50-step DDIM sampler. For the direct target, the network's clipped clean estimate enters the DDIM transition directly. The transition can recover a residual from the current noisy state and that estimate without computing the clean video by dividing a residual by a small \(\sqrt{\bar\alpha_t}\). The single-scene experiment uses both training routes, three fork points, and 32 fixed noise draws per route.
+
+\begin{table}[t]
+\caption{Prediction-target diagnostic on training scenes. The first and latest completed checkpoints are shown for each run.}
+\label{tab:prediction-target}
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Setting & Updates & Gate & Strict\\
+\midrule
+$x_0$, 1 scene & 5,000 & 64/64 & 64/64\\
+$x_0$, 1 scene & 30,000 & 64/64 & 64/64\\
+$x_0$, 8 scenes & 5,000 & 256/256 & 256/256\\
+$x_0$, 8 scenes & 10,000 & 256/256 & 256/256\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At 5,000 updates, direct clean-video prediction passed all 64 strict checks (Table~\ref{tab:prediction-target}). This demonstrates that the model can follow fork waypoints on its training scene in the new configuration. The earlier epsilon runs used different batch sizes, precision, or sampler settings, which leaves the isolated effect of the target unresolved. Training-scene results cannot establish that unseen layouts or zero-waypoint sampling are solved.
+
+
+With the clean-video target and EMA, the 50,000-update full-set run scored 96/96 gate hits and 72/96 strict hits on the fixed development scenes.
+
+On the 150-scene holdout, the final EMA model gave the following scores. 0 fork points: 137/600 gate, 71/600 strict; 3 fork points: 598/600 gate, 457/600 strict; 3 shared points: 141/600 gate, 86/600 strict.
+
+Across the 600 records for the zero-point condition, the predicted route labels were 128 upper, 146 lower, and 326 invalid. Each scene and noise seed appears twice under identical conditioning because both route requests are scored. The label counts can therefore be halved to count unique noise draws.
+
+\subsection{Warm-start sampling trades fidelity for route hits}
+With a fixed corrupted ground-truth state, the correct waypoint condition yielded lower foreground reconstruction MSE than the opposite condition in all 24 tested scene--route pairs at each probed noise level. At step 900 the mean foreground errors for correct, opposite, and zero waypoint inputs were 1.096, 1.194, and 1.167 respectively on the normalized scale. This establishes sensitivity to the instruction at the probed states. The zero cold-start route result establishes that the sensitivity alone did not carry through to valid trajectories.
+
+\begin{table}[t]
+\caption{Warm-start holdout. Foreground MAE uses 8-bit intensities, with lower values indicating greater agreement on the true disk footprint.}
+\label{tab:warm}
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Method & Correct route & Foreground MAE\\
+\midrule
+Direct regression & 38/48 & 15.27\\
+Warm DDIM & 42/48 & 34.67\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On the warm-start holdout, five direct-regression misses were corrected and one direct-regression hit was lost (Table~\ref{tab:warm}). The paired rate difference was \(+8.3\) percentage points and the scene bootstrap interval was approximately \([-2.1,20.8]\) percentage points at 95\%. The finite test set leaves uncertainty about the size and direction of the population change. Foreground MAE more than doubled. This shows how a change can improve the route label for some clips while making the actual disk pixels less faithful. In this benchmark a warmed diffusion sample should be assessed with both scores.
+
+On the 150-scene holdout, the same frozen pilot models and fixed step 300 gave 264/300 hits for direct regression and 295/300 for warm DDIM. The paired gain was 10.3 percentage points (95\% scene bootstrap interval 6.0--15.0). Foreground MAE rose from 14.80 to 33.86, a paired increase of 19.06 (95\% interval 18.69--19.42). The larger set resolves the direction of the route effect in this benchmark while preserving the foreground-fidelity cost.
+
+\subsection{Occlusion training reduces false visibility}
+\begin{table}[t]
+\caption{Matched occlusion comparison. Each condition uses the same 48 paired test clips and the same 48 fully hidden target frames.}
+\label{tab:occlusion}
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Training clips & First-clear hit & False visibility\\
+\midrule
+Clean & 48/48 & 31/48\\
+Occluded & 48/48 & 12/48\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Both regressors recovered one disk at the correct location when it first became fully visible. The clean-trained network emitted a detectable component in 31 of 48 fully hidden frames. The occlusion-trained network did so in 12 of 48 (Table~\ref{tab:occlusion}). The reduction of 19 frames, or 39.6 percentage points, isolates a difference in visibility handling. Since the ceiling on first-clear recovery was already reached in this set, the experiment does not demonstrate an improvement in reappearance itself. The false-visibility count also does not measure recovery of texture or identity in clutter. The rendering has only one disk and one occluder type, so evidence is restricted to that setting.
+
+On the same 150 underlying holdout scenes, the two frozen occlusion checkpoints recovered 300/300 objects on the first fully visible frame. False visibility fell from 215/300 to 91/300 fully hidden frames, a paired decrease of 41.3 percentage points (95\% scene bootstrap interval 33.7--49.3). The larger test retains the static occlusion geometry and the ceiling in first-clear recovery.
+
+\section{Discussion}
+The fork comparison gives a controlled example of how information placement changes the problem. One sufficiently displaced coordinate can define which of the simulator's two routes is intended. Several coordinates may still help a neural model because the inputs expose those locations at more times and spatial positions. Conversely, three shared coordinates can give low local error while providing no evidence for a side. A waypoint budget is therefore incomplete without the distribution of waypoint times relative to the ambiguous part of the motion.
+
+The results favor distinct evaluation axes. Requested-route accuracy answers whether the object went the right way. Marker error answers how closely a detectable object passed through the supplied coordinates. Validity and frame-level duplication address whether there was a usable object to measure. The occlusion comparison further shows that an object's presence can be an error at one time and a success several frames later. A single average pixel error cannot summarize these outcomes on its own, particularly because the object occupies a small part of the frame.
+
+The gap between the diffusion probe and the cold sampler limits what can be said from intermediate denoising results. A perturbed true sample still conveys structure, so comparing denoising estimates in that setting can detect sensitivity before full generation is viable. The regressor supplies some of that structure at inference without access to the target. Its warm-start changes reveal a fidelity tradeoff rather than establishing a general improvement. Retaining the paired regime for further architecture or sampling comparisons would let those changes be judged against identical requested motions and noise.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{ema-development.pdf}
+\caption{Development accuracy across EMA checkpoints with three fork waypoints. Each checkpoint is evaluated on both requests for 24 development scenes with two draws per request. Gate measures route agreement, while strict also requires one detected object in every frame. The gap shows why development monitoring benefits from tracking both measures.}
+\label{fig:ema-development}
+\end{figure}
+
+\section{Limitations}
+The simulator has one disk, a stationary camera, and a narrow obstacle and appearance family. Held-out geometry and intensities are modest shifts within the same rendering design. The fork waypoints are exact simulator samples, with no user timing or location noise, and the diverging segment is deliberately easy to label. A route classifier that checks consistency through a gate can accept out-of-gate artifacts or miss an object whose edges are below the threshold. Detector checks against ground truth validate the implementation on this renderer, while outputs with merged objects or irregular shapes can remain hard to classify.
+
+The pilot includes 12 scenes and the regression holdout includes 150. The earlier loss ablation, warm-start evaluation, and occlusion comparison used 24 scenes each. The frozen warm-start and occlusion comparisons were repeated on the 150-scene holdout. Each scene contributes two correlated route requests. Three trained regression checkpoints support the placement comparison under this recipe. Generalization across training seeds remains less precisely estimated than the paired scene effect. The compact diffusion diagnostics cover training-scene and held-out comparisons with several sampler settings. Their scope is the tested models and budgets. The single static occluder and small recovery window establish geometric visibility behavior. A natural-video study would need independent tracking, appearance metrics and robustness checks for classification errors. Runtime and photorealism were outside the comparison.
+
+\paragraph{Future work.} Extending the benchmark to natural videos would require point-tracker scoring calibrated against manual annotations around occlusions. Additional diffusion training seeds would separate variation across runs from uncertainty over scenes. Perturbing waypoint positions and timestamps would test robustness to user input, and benchmarks with more than two routes would test whether the placement effect persists as ambiguity grows. Training with waypoint dropout would also enable a controlled comparison of classifier-free guidance across placement and noise levels.
+
+\section{Conclusion}
+When endpoint pairs leave motion ambiguous, where a waypoint is placed matters. Three fork points gave 92.0\% route accuracy averaged over three regression seeds on 150 held-out scenes, while three shared-path points gave 0\%. The longer regression training recipe reduced the seed spread seen at 1,000 updates. About one quarter of gate hits still failed the strict all-frame single-object criterion. The original diffusion models failed the strict training-scene check. The final clean-video diffusion configuration achieved 598/600 gate hits and 457/600 strict hits with three fork points on the holdout. Occlusion training reduced false visibility in the smaller matched evaluation. Route compliance, object validity, and visibility capture distinct outcomes in this benchmark.
+
+\section*{Author Contributions and AI Use}
+Yve Hu proposed the project, designed the paired benchmark and its research questions, chose the experiments and evaluation criteria, and directed all revisions. OpenAI Codex was used as an AI coding and writing assistant: under the author's direction, it implemented the code, ran the experiments, and drafted text. All reported numbers come from executed runs. Project repository: \url{https://github.com/yvehu/trajectory-video-generation}. The release files include the code, configurations, checkpoints, and per-example scores used to reproduce the tables and figures.
+
+\clearpage
+\begin{thebibliography}{5}
+\bibitem[Ho et al.(2020)Ho, Jain, and Abbeel]{ho2020ddpm}
+Ho, J., Jain, A., and Abbeel, P. Denoising diffusion probabilistic models. In \emph{Advances in Neural Information Processing Systems}, 2020. \url{https://arxiv.org/abs/2006.11239}.
+
+\bibitem[Jiang et al.(2025)Jiang, Han, Mao, Zhang, Pan, and Liu]{jiang2025vace}
+Jiang, Z., Han, Z., Mao, C., Zhang, J., Pan, Y., and Liu, Y. VACE: All-in-one video creation and editing. In \emph{Proceedings of the IEEE/CVF International Conference on Computer Vision}, 2025. \url{https://arxiv.org/abs/2503.07598}.
+
+\bibitem[Ronneberger et al.(2015)Ronneberger, Fischer, and Brox]{ronneberger2015unet}
+Ronneberger, O., Fischer, P., and Brox, T. U-Net: Convolutional networks for biomedical image segmentation. In \emph{Medical Image Computing and Computer-Assisted Intervention}, 2015. \url{https://arxiv.org/abs/1505.04597}.
+
+\bibitem[Song et al.(2021)Song, Meng, and Ermon]{song2021ddim}
+Song, J., Meng, C., and Ermon, S. Denoising diffusion implicit models. In \emph{International Conference on Learning Representations}, 2021. \url{https://arxiv.org/abs/2010.02502}.
+
+\bibitem[Wang et al.(2025)Wang, Huang, Fang, Yang, and Ma]{wang2025ati}
+Wang, A., Huang, H., Fang, J. Z., Yang, Y., and Ma, C. ATI: Any trajectory instruction for controllable video generation. \emph{arXiv preprint}, 2025. \url{https://arxiv.org/abs/2505.22944}.
+
+\bibitem[Reda et al.(2022)Reda, Kontkanen, Tabellion, Sun, Pantofaru, and Curless]{reda2022film}
+Reda, F., Kontkanen, J., Tabellion, E., Sun, D., Pantofaru, C., and Curless, B. FILM: Frame interpolation for large motion. In \emph{European Conference on Computer Vision}, 2022. \url{https://arxiv.org/abs/2202.04901}.
+
+\bibitem[Wang et al.(2024)Wang, Yuan, Wang, Li, Chen, Xia, Luo, and Shan]{wang2024motionctrl}
+Wang, Z., Yuan, Z., Wang, X., Li, Y., Chen, T., Xia, M., Luo, P., and Shan, Y. MotionCtrl: A unified and flexible motion controller for video generation. In \emph{ACM SIGGRAPH Conference Papers}, 2024. \url{https://arxiv.org/abs/2312.03641}.
+
+\bibitem[Yin et al.(2023)Yin, Wu, Liang, Shi, Li, Ming, and Duan]{yin2023dragnuwa}
+Yin, S., Wu, C., Liang, J., Shi, J., Li, H., Ming, G., and Duan, N. DragNUWA: Fine-grained control in video generation by integrating text, image, and trajectory. \emph{arXiv preprint}, 2023. \url{https://arxiv.org/abs/2308.08089}.
+\end{thebibliography}
+\end{document}
